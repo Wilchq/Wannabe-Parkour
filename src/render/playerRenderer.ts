@@ -1,57 +1,109 @@
-/** Placeholder runner art for M1: a hooded block with legs and a scarf. Replaced by the atlas in M3. */
-import type { Player } from '../sim/player';
+/**
+ * Placeholder runner art (until the M3 atlas): a hooded body with squash & stretch,
+ * a four-step run cycle and a verlet scarf.
+ */
+import { SIM_DT } from '../core/loop';
+import type { Player, PlayerEvent } from '../sim/player';
+import { Scarf } from './scarf';
 
 const CLOAK = '#e8e1d3';
 const CLOAK_SHADE = '#a99fb8';
 const FACE = '#1d1428';
 const SCARF = '#f2a65a';
-const SCARF_DARK = '#c8615a';
+const SCARF_TIP = '#c8615a';
 
-/** Draws the player with its hitbox top-left at screen (sx, sy). */
-export function drawPlayer(ctx: CanvasRenderingContext2D, p: Player, sx: number, sy: number, t: number): void {
-  if (p.state === 'Dead') return;
-  const f = p.facing;
-  const w = p.w;
-  const h = p.h;
-  const low = h < 18;
+/** Squash/stretch targets per event: [scaleX, scaleY]. */
+const POSES: Partial<Record<PlayerEvent, [number, number]>> = {
+  jump: [0.75, 1.25],
+  longJump: [1.2, 0.85],
+  wallJump: [0.8, 1.2],
+  vault: [0.85, 1.15],
+  land: [1.25, 0.8],
+  hardLand: [1.4, 0.65],
+  grab: [0.85, 1.15],
+};
 
-  // Body with a shaded back half.
-  ctx.fillStyle = CLOAK;
-  ctx.fillRect(sx, sy, w, h - (low ? 0 : 4));
-  ctx.fillStyle = CLOAK_SHADE;
-  ctx.fillRect(f === 1 ? sx : sx + w - 3, sy + 2, 3, h - (low ? 2 : 6));
+/** Render-side state for the runner: scale springs, run-cycle distance and the scarf. */
+export class PlayerSprite {
+  private sx = 1;
+  private sy = 1;
+  private runDist = 0;
+  private readonly scarf = new Scarf();
 
-  // Face slot on the facing side.
-  ctx.fillStyle = FACE;
-  const faceX = f === 1 ? sx + w - 4 : sx + 1;
-  ctx.fillRect(faceX, sy + (low ? 2 : 3), 3, 2);
-
-  // Legs: alternate with distance travelled while running.
-  if (!low) {
-    ctx.fillStyle = CLOAK_SHADE;
-    const moving = p.state === 'Run' && Math.abs(p.vx) > 10;
-    const phase = moving ? Math.floor(p.x / 7) % 2 : 0;
-    const air = p.state === 'Jump' || p.state === 'Fall';
-    ctx.fillRect(sx + 2 + (phase ? 1 : 0), sy + h - 4, 2, air ? 3 : 4);
-    ctx.fillRect(sx + w - 4 - (phase ? 1 : 0), sy + h - 4, 2, air ? 2 : 4);
+  reset(p: Player): void {
+    this.sx = this.sy = 1;
+    const n = neck(p, p.x, p.y);
+    this.scarf.reset(n.x, n.y, p.facing);
   }
 
-  // Hands over the edge while hanging.
-  if (p.state === 'LedgeHang' || p.state === 'Mantle') {
+  /** One fixed step, after the simulation step. */
+  step(p: Player, t: number): void {
+    for (const e of p.events) {
+      const pose = POSES[e];
+      if (pose) [this.sx, this.sy] = pose;
+    }
+    this.sx += (1 - this.sx) * 0.22;
+    this.sy += (1 - this.sy) * 0.22;
+    if (p.state === 'Run') this.runDist += Math.abs(p.vx) * SIM_DT;
+    const n = neck(p, p.x, p.y);
+    this.scarf.step(n.x, n.y, t);
+  }
+
+  /**
+   * @param wx interpolated world x of the hitbox
+   * @param wy interpolated world y of the hitbox
+   * @param sx screen x of the hitbox (already pixel-snapped)
+   * @param sy screen y of the hitbox
+   */
+  draw(ctx: CanvasRenderingContext2D, p: Player, wx: number, wy: number, sx: number, sy: number, camX: number, camY: number): void {
+    if (p.state === 'Dead') return;
+    const f = p.facing;
+    const low = p.h < 18;
+    const n = neck(p, wx, wy);
+    this.scarf.render(ctx, n.x, n.y, camX, camY, SCARF, SCARF_TIP);
+
+    const running = p.state === 'Run' && Math.abs(p.vx) > 10;
+    const phase = running ? Math.floor(this.runDist / 6) % 4 : 0;
+    const bob = running && phase % 2 === 1 ? 1 : 0;
+    const legH = low ? 0 : 4;
+
+    // Body scaled around the feet.
+    const bw = Math.max(6, Math.round(p.w * this.sx));
+    const bh = Math.max(6, Math.round((p.h - legH) * this.sy));
+    const bx = sx + Math.round((p.w - bw) / 2);
+    const by = sy + p.h - legH - bh - bob;
     ctx.fillStyle = CLOAK;
-    const hx = f === 1 ? sx + w - 2 : sx;
-    ctx.fillRect(hx, sy - 3, 2, 3);
-  }
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = CLOAK_SHADE;
+    ctx.fillRect(f === 1 ? bx : bx + bw - 3, by + 2, 3, bh - 2);
+    ctx.fillStyle = FACE;
+    ctx.fillRect(f === 1 ? bx + bw - 4 : bx + 1, by + (low ? 2 : 3), 3, 2);
 
-  // Scarf trails behind, longer and flatter at speed.
-  const neckX = f === 1 ? sx + 1 : sx + w - 2;
-  const neckY = sy + (low ? 1 : 6);
-  const speed = Math.min(1, Math.abs(p.vx) / 200);
-  const len = 4 + Math.round(speed * 4);
-  for (let i = 1; i <= len; i++) {
-    const wave = Math.round(Math.sin(t * 10 - i * 0.9) * (0.4 + i * 0.15));
-    const sag = Math.round((1 - speed) * i * 0.5 - Math.max(-1, Math.min(1, p.vy / 300)) * i * 0.3);
-    ctx.fillStyle = i > len - 2 ? SCARF_DARK : SCARF;
-    ctx.fillRect(neckX - f * i, neckY + wave + sag, 1, 2);
+    if (!low) {
+      ctx.fillStyle = CLOAK_SHADE;
+      const footY = sy + p.h - legH;
+      const air = p.state === 'Jump' || p.state === 'Fall';
+      if (air) {
+        // Tucked legs in the air, trailing behind while rising.
+        ctx.fillRect(sx + 2, footY, 2, 3);
+        ctx.fillRect(sx + p.w - 4, footY, 2, p.vy < 0 ? 2 : 3);
+      } else {
+        // Four-step cycle: stride, pass, stride (swapped), pass.
+        const stride = [2, 0, -2, 0][phase]!;
+        ctx.fillRect(sx + 4 + stride * f - 1, footY, 2, legH);
+        ctx.fillRect(sx + 4 - stride * f + 1, footY, 2, legH);
+      }
+    }
+
+    if (p.state === 'LedgeHang' || p.state === 'Mantle') {
+      ctx.fillStyle = CLOAK;
+      ctx.fillRect(f === 1 ? sx + p.w - 2 : sx, sy - 3, 2, 3);
+    }
   }
+}
+
+/** Where the scarf is tied, in world px, for a hitbox at (x, y). */
+function neck(p: Player, x: number, y: number): { x: number; y: number } {
+  const low = p.h < 18;
+  return { x: x + (p.facing === 1 ? 2 : p.w - 2), y: y + (low ? 2 : 6) };
 }

@@ -4,7 +4,7 @@ import { SIM_DT } from '../core/loop';
 import { Backdrop } from '../render/backdrop';
 import { drawEntities, prerenderLevel } from '../render/levelRenderer';
 import { Particles } from '../render/particles';
-import { drawPlayer } from '../render/playerRenderer';
+import { PlayerSprite } from '../render/playerRenderer';
 import type { Screen } from '../render/screen';
 import { type InputFrame, NO_INPUT } from '../sim/input';
 import type { Level } from '../sim/level';
@@ -24,6 +24,7 @@ export class PlayScene {
   private readonly camera: Camera;
   private readonly backdrop: Backdrop;
   private readonly particles = new Particles();
+  private readonly sprite = new PlayerSprite();
   private readonly debug: DebugOverlay;
   private layer: HTMLCanvasElement;
   private lastInput: InputFrame = NO_INPUT;
@@ -38,6 +39,7 @@ export class PlayScene {
     this.world = new World(level, this.phys);
     this.camera = new Camera(screen.width, screen.height);
     this.camera.snap(this.world.player, level);
+    this.sprite.reset(this.world.player);
     this.backdrop = new Backdrop(seed);
     this.backdrop.resize(screen.width, screen.height);
     this.layer = prerenderLevel(level);
@@ -49,7 +51,7 @@ export class PlayScene {
 
     this.debug = new DebugOverlay(() => this.world, this.phys, seed, screen.canvas, (sx, sy) => {
       const v = this.camera.view(1);
-      return { x: sx + v.x, y: sy + v.y };
+      return { x: sx + Math.round(v.x), y: sy + Math.round(v.y) };
     });
     input.onKey((code) => {
       if (code === 'F3') this.debug.toggle();
@@ -62,23 +64,30 @@ export class PlayScene {
     this.time += SIM_DT;
     this.world.update(input);
     this.spawnEffects();
-    if (this.world.events.includes('respawn')) this.camera.snap(this.world.player, this.level);
+    if (this.world.events.includes('respawn')) {
+      this.camera.snap(this.world.player, this.level);
+      this.sprite.reset(this.world.player);
+    }
     this.camera.update(this.world.player, this.level);
+    this.sprite.step(this.world.player, this.time);
     this.particles.update();
   }
 
   render(alpha: number, now: number): void {
     const { ctx, width: w, height: h } = this.screen;
-    const cam = this.camera.view(alpha);
+    // The world scrolls by whole pixels; the player is placed relative to the unrounded camera,
+    // so it stays steady on screen instead of jittering by a pixel against it.
+    const camF = this.camera.view(alpha);
+    const cam = { x: Math.round(camF.x), y: Math.round(camF.y) };
     const p = this.world.player;
 
     this.backdrop.render(ctx, w, h, cam.x, cam.y, Math.max(0, this.level.pixelHeight - h));
     ctx.drawImage(this.layer, -cam.x, -cam.y);
     drawEntities(ctx, this.level.entities, cam.x, cam.y, this.time, this.world.checkpoint, this.world.collected);
 
-    const px = Math.round(p.prevX + (p.x - p.prevX) * alpha) - cam.x;
-    const py = Math.round(p.prevY + (p.y - p.prevY) * alpha) - cam.y;
-    drawPlayer(ctx, p, px, py, this.time);
+    const wx = p.prevX + (p.x - p.prevX) * alpha;
+    const wy = p.prevY + (p.y - p.prevY) * alpha;
+    this.sprite.draw(ctx, p, wx, wy, Math.round(wx - camF.x), Math.round(wy - camF.y), camF.x, camF.y);
     this.particles.render(ctx, cam.x, cam.y);
 
     this.debug.frame(now);
@@ -88,6 +97,7 @@ export class PlayScene {
   private restart(): void {
     this.world.restart();
     this.camera.snap(this.world.player, this.level);
+    this.sprite.reset(this.world.player);
   }
 
   private spawnEffects(): void {

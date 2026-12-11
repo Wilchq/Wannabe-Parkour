@@ -1,12 +1,21 @@
-/** Follow camera with look-ahead, updated at the fixed step and interpolated for drawing. */
+/**
+ * Follow camera, updated at the fixed step and interpolated for drawing.
+ * Horizontally it leads in the direction of motion. Vertically it holds the height of the
+ * last surface stood on, so jumps don't bob the screen; it follows at once when falling
+ * below that surface, and when climbing more than a band above it.
+ */
 import type { Level } from '../sim/level';
 import type { Player } from '../sim/player';
 
 const LOOK_AHEAD = 56;
-const LOOK_SPEED = 0.04;
-const FOLLOW_X = 0.14;
-const FOLLOW_Y = 0.09;
-const FOLLOW_Y_FAST = 0.25;
+const LOOK_SPEED = 0.035;
+const FOLLOW_X = 0.16;
+const FOLLOW_Y = 0.07;
+const FOLLOW_Y_FALL = 0.22;
+/** How far (px) above the last surface the player may go before the camera rises. */
+const UP_BAND = 72;
+/** Where the focus height sits on screen (fraction of view height from the top). */
+const FOCUS_Y = 0.64;
 
 export class Camera {
   x = 0;
@@ -14,6 +23,7 @@ export class Camera {
   private prevX = 0;
   private prevY = 0;
   private look = 0;
+  private focusY = 0;
 
   constructor(
     public viewW: number,
@@ -22,10 +32,10 @@ export class Camera {
 
   /** Jumps straight to the player (level start, respawn). */
   snap(player: Player, level: Level): void {
-    this.look = player.facing * LOOK_AHEAD * 0.5;
-    const [tx, ty] = this.target(player);
-    this.x = this.prevX = tx;
-    this.y = this.prevY = ty;
+    this.look = player.facing * LOOK_AHEAD * 0.4;
+    this.focusY = player.bottom;
+    this.x = this.targetX(player);
+    this.y = this.targetY();
     this.clamp(level);
     this.prevX = this.x;
     this.prevY = this.y;
@@ -34,26 +44,38 @@ export class Camera {
   update(player: Player, level: Level): void {
     this.prevX = this.x;
     this.prevY = this.y;
-    // Look further ahead the faster we move.
-    const speedLook = Math.max(-1, Math.min(1, player.vx / 220));
-    const wantLook = player.state === 'Idle' ? player.facing * LOOK_AHEAD * 0.4 : speedLook * LOOK_AHEAD;
+
+    const speedLook = Math.max(-1, Math.min(1, player.vx / 200));
+    const wantLook = Math.abs(player.vx) < 20 ? player.facing * LOOK_AHEAD * 0.4 : speedLook * LOOK_AHEAD;
     this.look += (wantLook - this.look) * LOOK_SPEED;
-    const [tx, ty] = this.target(player);
-    this.x += (tx - this.x) * FOLLOW_X;
-    this.y += (ty - this.y) * (player.vy > 200 ? FOLLOW_Y_FAST : FOLLOW_Y);
+    this.x += (this.targetX(player) - this.x) * FOLLOW_X;
+
+    const anchored = player.onGround || player.state === 'LedgeHang' || player.state === 'Mantle';
+    const feet = player.bottom;
+    let falling = false;
+    if (anchored) this.focusY = feet;
+    else if (feet > this.focusY) {
+      this.focusY = feet;
+      falling = true;
+    } else if (feet < this.focusY - UP_BAND) this.focusY = feet + UP_BAND;
+    this.y += (this.targetY() - this.y) * (falling ? FOLLOW_Y_FALL : FOLLOW_Y);
     this.clamp(level);
   }
 
-  /** Top-left corner of the view in world pixels, interpolated and snapped to whole pixels. */
+  /** Interpolated top-left of the view in world pixels (unrounded). */
   view(alpha: number): { x: number; y: number } {
     return {
-      x: Math.round(this.prevX + (this.x - this.prevX) * alpha),
-      y: Math.round(this.prevY + (this.y - this.prevY) * alpha),
+      x: this.prevX + (this.x - this.prevX) * alpha,
+      y: this.prevY + (this.y - this.prevY) * alpha,
     };
   }
 
-  private target(player: Player): [number, number] {
-    return [player.centerX + this.look - this.viewW / 2, player.y + player.h / 2 - this.viewH * 0.55];
+  private targetX(player: Player): number {
+    return player.centerX + this.look - this.viewW / 2;
+  }
+
+  private targetY(): number {
+    return this.focusY - this.viewH * FOCUS_Y;
   }
 
   private clamp(level: Level): void {

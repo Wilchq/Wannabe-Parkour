@@ -30,6 +30,14 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - [x] Tests: physics targets within 5 %, every move, world rules, determinism
 - [~] Golden path overlay and "R = regenerate" need generated levels → M2
 
+### M1.1 Feel pass (feedback: "stiff, not smooth")
+- [x] Camera holds its height during jumps (platform-snap): follows at once when falling below the last surface, and only after climbing 72 px above it
+- [x] Player drawn relative to the unrounded camera: steady on screen instead of 1 px jitter while running
+- [x] Air momentum carries: no-input air drag 200 px/s² (was 810), reversing in the air still brakes hard
+- [x] Speed mantle: grabbing a ledge at ≥ 80 % run speed (or from a wall run) climbs straight over, 40 % faster, keeping speed
+- [x] Vault arc clears a single block in one hop instead of landing on it and dropping off
+- [x] Runner: squash & stretch on jump/land/grab, four-step run cycle with bob, verlet scarf (pulled forward from M3)
+
 **Measured with the real simulation:** full jump 56 px = 3.5 tiles (apex at 0.33 s), tap 20 px = 1.25 tiles, running jump 98 px ≈ 6.1 tiles, full speed in 9 frames, stop in 5 frames.
 
 ## M2 Levels

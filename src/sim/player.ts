@@ -94,6 +94,8 @@ export class Player {
   private sinceLanding = 1;
   private stopTime = 0;
   private hangHold = 0;
+  /** Speed carried into the last ledge grab; fast grabs climb straight over. */
+  private grabSpeed = 0;
   private mantleFrom = { x: 0, y: 0 };
   private mantleTo = { x: 0, y: 0 };
   private keepVxTimer = 0;
@@ -221,7 +223,7 @@ export class Player {
       this.startSlide();
       return;
     }
-    this.runMove(dir, phys, phys.groundAccel, phys.groundDecel);
+    this.runMove(dir, phys, phys.groundAccel, phys.groundDecel, phys.groundDecel);
     if (dir === 0) {
       this.stopTime += DT;
       if (this.stopTime > STOP_GRACE) this.flow = 0;
@@ -350,7 +352,9 @@ export class Player {
       return;
     }
     this.hangHold = dir === this.wallDir ? this.hangHold + DT : 0;
-    if (this.jumpBuffer > 0 || upPressed || this.hangHold >= phys.mantleAutoTime) {
+    const speedMantle = dir === this.wallDir && this.grabSpeed >= phys.speedMantleMinSpeed;
+    if (!speedMantle) this.grabSpeed = 0;
+    if (speedMantle || this.jumpBuffer > 0 || upPressed || this.hangHold >= phys.mantleAutoTime) {
       this.jumpBuffer = 0;
       this.setState('Mantle');
       this.events.push('mantle');
@@ -358,7 +362,9 @@ export class Player {
   }
 
   private updateMantle(dir: number, phys: Physics): void {
-    const t = Math.min(1, this.stateTime / phys.mantleTime);
+    // A speed mantle is quicker and keeps the run going.
+    const fast = this.grabSpeed > 0;
+    const t = Math.min(1, this.stateTime / (fast ? phys.mantleTime * 0.6 : phys.mantleTime));
     // Up first, then over the edge.
     const up = Math.min(1, t / 0.6);
     const over = Math.max(0, (t - 0.6) / 0.4);
@@ -367,7 +373,9 @@ export class Player {
     if (t >= 1) {
       this.rx = this.ry = 0;
       this.vy = 0;
-      this.vx = dir === this.wallDir ? this.wallDir * phys.runSpeed * 0.7 : 0;
+      const exitSpeed = fast ? Math.max(phys.runSpeed * 0.8, this.grabSpeed) : phys.runSpeed * 0.7;
+      this.vx = dir === this.wallDir ? this.wallDir * exitSpeed : 0;
+      this.grabSpeed = 0;
       this.onGround = true;
       this.coyote = phys.coyoteTime;
       this.wallRunUsed = false;
@@ -453,10 +461,11 @@ export class Player {
 
   // ---------------------------------------------------------------- movement
 
-  private runMove(dir: number, phys: Physics, accel: number, decel: number): void {
+  /** `decel` brakes a reversal; `drag` slows down when there is no input. */
+  private runMove(dir: number, phys: Physics, accel: number, decel: number, drag: number): void {
     const max = phys.runSpeed + this.flow;
     if (dir === 0) {
-      this.vx = approach(this.vx, 0, decel * DT);
+      this.vx = approach(this.vx, 0, drag * DT);
       return;
     }
     this.facing = dir === 1 ? 1 : -1;
@@ -478,7 +487,7 @@ export class Player {
       this.vx = approach(this.vx, dir * max, phys.overspeedDecel * DT * 0.5);
       return;
     }
-    this.runMove(dir, phys, phys.groundAccel * phys.airAccelMult, phys.groundDecel * phys.airDecelMult);
+    this.runMove(dir, phys, phys.groundAccel * phys.airAccelMult, phys.groundDecel * phys.airDecelMult, phys.airDrag);
   }
 
   /** Gravity, then the actual X and Y moves with collision, then landing/wall/ledge checks. */
@@ -531,7 +540,7 @@ export class Player {
 
     if (AIR_STATES.has(this.state)) {
       this.checkWallStates(dir, impactVx, phys, level);
-      this.tryLedgeGrab(dir, phys, level);
+      this.tryLedgeGrab(dir, impactVx, phys, level);
     }
   }
 
@@ -586,7 +595,7 @@ export class Player {
   }
 
   /** Auto-grab when the hands reach a ledge corner while moving toward it. */
-  private tryLedgeGrab(dir: number, phys: Physics, level: Level): void {
+  private tryLedgeGrab(dir: number, impactVx: number, phys: Physics, level: Level): void {
     if (this.grabCooldown > 0 || dir === 0) return;
     if (this.vy < -phys.ledgeMaxRise && this.state !== 'WallRun') return;
     if (this.h !== STAND_H) return;
@@ -617,6 +626,8 @@ export class Player {
         this.mantleFrom = { x: hangX, y: hangY };
         this.mantleTo = { x: topX, y: topY };
         this.fallFromY = this.bottom;
+        // A wall run up to the ledge counts as arriving at running speed.
+        this.grabSpeed = this.state === 'WallRun' ? phys.runSpeed : Math.abs(impactVx);
         this.setState('LedgeHang');
         this.events.push('grab');
         return;

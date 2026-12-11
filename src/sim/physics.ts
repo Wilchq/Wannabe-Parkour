@@ -40,6 +40,8 @@ export interface Physics {
   overspeedDecel: number;
   airAccelMult: number;
   airDecelMult: number;
+  /** Horizontal slowdown in the air with no input (px/s²): low, so momentum carries. */
+  airDrag: number;
   // Jumping and falling
   gravity: number;
   jumpSpeed: number;
@@ -65,6 +67,8 @@ export interface Physics {
   // Ledges and vaults
   ledgeMaxRise: number;
   mantleTime: number;
+  /** Grabbing a ledge at least this fast (px/s) climbs straight over it without stopping. */
+  speedMantleMinSpeed: number;
   mantleAutoTime: number;
   ledgeDropCooldown: number;
   vaultMinSpeed: number;
@@ -145,6 +149,7 @@ export function derivePhysics(): Physics {
     overspeedDecel: 220,
     airAccelMult: 0.65,
     airDecelMult: 0.45,
+    airDrag: 200,
 
     gravity: g,
     jumpSpeed: v0,
@@ -170,10 +175,11 @@ export function derivePhysics(): Physics {
 
     ledgeMaxRise: 60,
     mantleTime: 0.16,
+    speedMantleMinSpeed: runSpeed * 0.8,
     mantleAutoTime: 0.12,
     ledgeDropCooldown: 0.25,
     vaultMinSpeed: runSpeed * 0.6,
-    vaultSpeedY: Math.sqrt(2 * g * (TILE + 4)),
+    vaultSpeedY: Math.sqrt(2 * g * (TILE + 8)),
     vaultSpeedKeep: 0.95,
 
     slideMinSpeed: runSpeed * 0.5,

@@ -1,6 +1,6 @@
 /**
- * F3 debug overlay: hitboxes, state readout, jump-arc preview, live physics sliders,
- * god mode and click-to-teleport. The panel is plain DOM so text stays crisp.
+ * F3 debug overlay: hitboxes, state readout, jump-arc preview, the validator's golden path,
+ * live physics sliders, god mode and click-to-teleport. The panel is plain DOM so text stays crisp.
  */
 import { DEFAULT_PHYSICS, type Physics, PHYSICS_KEYS } from '../sim/physics';
 import type { InputFrame } from '../sim/input';
@@ -9,10 +9,19 @@ import { Tile, TILE } from '../sim/level';
 
 const INTEGER_KEYS: ReadonlySet<keyof Physics> = new Set(['deathHitStopFrames']);
 
+export interface DebugInfo {
+  seed: string;
+  /** Golden path from the validator: one polyline (flat x, y pairs, px) per move. */
+  path?: number[][];
+  /** Extra stats line (generation time, probes, segments). */
+  genInfo?: string;
+}
+
 export class DebugOverlay {
   visible = false;
   showHitboxes = true;
   showArc = true;
+  showPath = true;
   private readonly panel: HTMLDivElement;
   private readonly stats: HTMLPreElement;
   private readonly sliders = new Map<keyof Physics, { input: HTMLInputElement; out: HTMLSpanElement }>();
@@ -23,8 +32,8 @@ export class DebugOverlay {
   constructor(
     private readonly world: () => World,
     private readonly phys: Physics,
-    private readonly seed: string,
-    canvas: HTMLCanvasElement,
+    private readonly info: DebugInfo,
+    private readonly canvas: HTMLCanvasElement,
     private readonly toWorld: (screenX: number, screenY: number) => { x: number; y: number },
   ) {
     this.panel = document.createElement('div');
@@ -38,11 +47,12 @@ export class DebugOverlay {
     this.panel.append(
       this.checkbox('hitboxes', this.showHitboxes, (v) => (this.showHitboxes = v)),
       this.checkbox('jump arc', this.showArc, (v) => (this.showArc = v)),
+      this.checkbox('golden path', this.showPath, (v) => (this.showPath = v)),
       this.checkbox('god mode', false, (v) => (this.world().player.god = v)),
     );
     const hint = document.createElement('div');
     hint.style.cssText = 'margin:6px 0;color:#a99fb8;';
-    hint.textContent = 'click: teleport · R: restart level · F3: close';
+    hint.textContent = 'click: teleport · R: new level · T: restart · F3: close';
     this.panel.append(hint, this.buildSliders());
     document.body.append(this.panel);
 
@@ -50,20 +60,33 @@ export class DebugOverlay {
     this.panel.addEventListener('keydown', (e) => e.stopPropagation());
     this.panel.addEventListener('pointerup', () => canvas.focus());
 
-    canvas.addEventListener('pointerdown', (e) => {
-      if (!this.visible) return;
-      const rect = canvas.getBoundingClientRect();
-      const sx = ((e.clientX - rect.left) / rect.width) * canvas.width;
-      const sy = ((e.clientY - rect.top) / rect.height) * canvas.height;
-      const w = this.toWorld(sx, sy);
-      const p = this.world().player;
-      p.teleport(w.x - p.w / 2, w.y - p.h);
-    });
+    canvas.addEventListener('pointerdown', this.onPointer);
   }
 
+  private readonly onPointer = (e: PointerEvent): void => {
+    if (!this.visible) return;
+    const canvas = this.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const sy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const w = this.toWorld(sx, sy);
+    const p = this.world().player;
+    p.teleport(w.x - p.w / 2, w.y - p.h);
+  };
+
   toggle(): void {
-    this.visible = !this.visible;
-    this.panel.style.display = this.visible ? 'block' : 'none';
+    this.setVisible(!this.visible);
+  }
+
+  setVisible(v: boolean): void {
+    this.visible = v;
+    this.panel.style.display = v ? 'block' : 'none';
+    if (v) this.updateStats();
+  }
+
+  dispose(): void {
+    this.canvas.removeEventListener('pointerdown', this.onPointer);
+    this.panel.remove();
   }
 
   /** Call once per rendered frame. */
@@ -82,6 +105,16 @@ export class DebugOverlay {
     if (!this.visible) return;
     const world = this.world();
     const p = world.player;
+    if (this.showPath && this.info.path) {
+      ctx.fillStyle = '#f7d08a';
+      for (const line of this.info.path) {
+        for (let i = 0; i + 1 < line.length; i += 2) {
+          const x = Math.round(line[i]! - camX);
+          const y = Math.round(line[i + 1]! - camY) - 1;
+          if (x >= -2 && y >= -2 && x < ctx.canvas.width + 2 && y < ctx.canvas.height + 2) ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
     if (this.showArc && p.state !== 'Dead') {
       const ghost = p.clone();
       const dir = { left: p.facing === -1, right: p.facing === 1 };
@@ -118,7 +151,8 @@ export class DebugOverlay {
     const p = w.player;
     const tps = (v: number): string => (v / TILE).toFixed(1).padStart(5);
     this.stats.textContent =
-      `FPS ${this.fps.toFixed(0)}   seed ${this.seed}\n` +
+      `FPS ${this.fps.toFixed(0)}   seed ${this.info.seed}\n` +
+      (this.info.genInfo ? `${this.info.genInfo}\n` : '') +
       `state ${p.state}${p.onGround ? ' (ground)' : ''}\n` +
       `pos   ${p.x}, ${p.y}  tile ${Math.floor(p.centerX / TILE)}, ${Math.floor(p.bottom / TILE)}\n` +
       `vel   ${tps(p.vx)} ${tps(p.vy)} tiles/s\n` +

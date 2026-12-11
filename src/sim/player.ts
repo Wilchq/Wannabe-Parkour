@@ -40,6 +40,7 @@ export type PlayerEvent =
   | 'grab'
   | 'mantle'
   | 'drop'
+  | 'spring'
   | 'death';
 
 const DT = SIM_DT;
@@ -412,6 +413,16 @@ export class Player {
     this.events.push('wallJump');
   }
 
+  /** A spring: straight up at full speed, not cut by releasing jump. */
+  private launch(phys: Physics, level: Level): void {
+    if (this.h !== STAND_H) this.stand(level);
+    this.vy = -phys.springSpeed;
+    this.leaveGround('Jump');
+    this.canCutJump = false;
+    this.wallRunUsed = false;
+    this.events.push('spring');
+  }
+
   private startSlide(): void {
     this.slideBuffer = 0;
     this.facing = this.vx > 0 ? 1 : -1;
@@ -538,6 +549,8 @@ export class Player {
       this.setState('Fall');
     }
 
+    if (this.onGround && level.springAt(this.x, this.bottom, this.w)) this.launch(phys, level);
+
     if (AIR_STATES.has(this.state)) {
       this.checkWallStates(dir, impactVx, phys, level);
       this.tryLedgeGrab(dir, impactVx, phys, level);
@@ -581,7 +594,8 @@ export class Player {
     if (!this.wallRunUsed && Math.sign(impactVx) === dir && Math.abs(impactVx) >= phys.wallRunMinSpeed && this.vy < 100) {
       this.wallRunUsed = true;
       this.wallDir = wall;
-      this.vy = -Math.min(phys.wallRunMaxSpeed, Math.abs(impactVx) * phys.wallRunSpeedMult);
+      // Never slower than the current climb (e.g. a spring launch).
+      this.vy = Math.min(this.vy, -Math.min(phys.wallRunMaxSpeed, Math.abs(impactVx) * phys.wallRunSpeedMult));
       this.vx = 0;
       this.addFlow(phys);
       this.setState('WallRun');

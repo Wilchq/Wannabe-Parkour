@@ -4,6 +4,7 @@ import type { InputFrame } from './input';
 import { type Entity, type Level, TILE } from './level';
 import type { Physics } from './physics';
 import { Player, STAND_H } from './player';
+import { stepPlayer } from './step';
 
 export type WorldEvent = 'checkpoint' | 'shard' | 'goal' | 'respawn';
 
@@ -42,7 +43,7 @@ export class World {
     }
     if (!this.finished) this.frames++;
     const p = this.player;
-    p.update(input, this.phys, this.level);
+    stepPlayer(p, input, this.phys, this.level);
 
     if (p.events.includes('death')) {
       this.deaths++;
@@ -68,6 +69,7 @@ export class World {
     this.collected.clear();
     this.frames = this.deaths = this.hitStop = 0;
     this.finished = false;
+    this.level.resetDynamic();
     this.respawn();
   }
 

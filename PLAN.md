@@ -28,7 +28,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - [x] Follow camera with speed-based look-ahead, interpolated and pixel-snapped
 - [x] Debug overlay (F3): hitboxes + hazard boxes, state/velocity/flow/FPS/seed, jump-arc preview, a slider for every physics constant (reset / copy JSON), god mode, click-to-teleport, R = restart
 - [x] Tests: physics targets within 5 %, every move, world rules, determinism
-- [~] Golden path overlay and "R = regenerate" need generated levels → M2
+- [x] Golden path overlay and "R = regenerate" (done in M2)
 
 ### M1.1 Feel pass (feedback: "stiff, not smooth")
 - [x] Camera holds its height during jumps (platform-snap): follows at once when falling below the last surface, and only after climbing 72 px above it
@@ -41,10 +41,19 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 **Measured with the real simulation:** full jump 56 px = 3.5 tiles (apex at 0.33 s), tap 20 px = 1.25 tiles, running jump 98 px ≈ 6.1 tiles, full speed in 9 frames, stop in 5 frames.
 
 ## M2 Levels
-- [ ] Recipe model + presets, path planner, ≥10 segment builders, pacing, checkpoints, goal
-- [ ] Validator (macro solver + reachability graph), repair / regenerate / fallback
-- [ ] Generation in a Web Worker; Seed + Daily modes; URL hash
-- [ ] Tests: level hash determinism; 500+ seeds × biomes × difficulties validate
+- [x] `LevelRecipe` in zod (`src/gen/recipe.ts`): seed, biome, time of day, weather, length, difficulty curve, mechanic emphasis, optional fixed segment list. Seed recipes draw biome/difficulty/emphasis from the seed; biome data files hold the segment weights
+- [x] 12 segment builders (`src/gen/segments.ts`): rest, gaps, rooftops, chimney, wall climb, drop shaft, slide tunnel, spike corridor, crumble bridge, spring ascent, one-way stairs, descent. Gap widths come from `Reach`, which measures the real running-jump arc per height difference
+- [x] Planner (`src/gen/generate.ts`): segments placed left to right in rhythm groups of 2–4 with rising intensity, breathers between groups, vertical drift kept inside the level, type picked from biome weights × emphasis × room to climb/drop
+- [x] Checkpoint lanterns on breathers every ~30–45 s of estimated play, goal portal on a final runway, optional shards (kept only if reachable *and* escapable)
+- [x] New tiles: crumble (gives way 0.5 s after being stood on, returns 2.5 s later) and spring (launches ~7 tiles up)
+- [x] Validator (`src/gen/validator.ts`): macro solver running the *real* `stepPlayer` from rest (edge jump, run-up jumps at distances before the edge × hold lengths × keep/release steering, walk-off, wall-jump chain, slide / slide-jump, standing jumps), greedy best-first over standable spans
+- [x] Repair: each segment is validated as it is built (with 8 columns of run-up); on failure it is rebuilt with a new sub-seed at lower intensity (4 tries), then replaced by an easy gap segment, then by a flat rest. All per segment, so one bad build never rejects a level
+- [x] Generation in a Web Worker (`src/gen/worker.ts` + `client.ts`, with a main-thread fallback); ~80 ms average, < 300 ms worst case
+- [x] Modes: no hash = today's Daily (`daily-YYYY-MM-DD`, UTC), `#seed=…&biome=…&len=…&diff=…` = Seed. `#room=test` keeps the M1 test room
+- [x] Minimal HUD (timer, deaths, shards) and finish card with local personal best (`afterglow:pb:<level>`), again / new level / copy link
+- [x] Debug overlay: golden path (the validator's actual trajectories), R = new random level (stays in debug), T = restart, generation stats
+- [x] Tests: same seed → identical level hash; every segment type builds at low/mid/high intensity without fallback; validator fixtures (positive and negative); **504 levels (168 seeds × 3 biomes, 4 difficulties) each validated end to end** start → every checkpoint → goal with a fresh whole-level validator; share-link and personal-best tests
+- [~] Moving platforms: deferred (see decisions)
 
 ## M3 Look
 - [ ] Palette, sprite atlas, player animations + verlet scarf
@@ -80,3 +89,10 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - **Vault vs. wall run:** wall states are suppressed for the 0.15 s of a vault hop, otherwise brushing the obstacle turned every vault into a wall run.
 - **Single-wall climbing is impossible by design** (kick strength and lock time), so level walls are only scalable as chimneys or with a wall run; there is a test for this.
 - **Gamepad** support came early (cheap, and it helps tuning feel); touch controls stay in M5.
+- **Validation is per segment *and* end to end.** Segments are proven while generating (cheap, local, allows repair); the test suite re-proves whole levels from scratch, which also catches bad joins between segments. An offline sweep of 1,200 levels (lengths 8–40, all biomes, difficulty 0–1) found 0 unbeatable levels.
+- **Run-up jumps are triggered by distance before the edge, not by frame count.** Frame-based run-ups only covered the start of long merged floors; distance triggers (every 36 px past the first 250 px) let the solver jump from anywhere along a span, e.g. up onto one-way stairs hanging over a long floor.
+- **The validator never relies on frame-perfect tricks.** An 8-tile gap is crossable only with a pixel-exact slide-jump, so the builders never ask for more than the comfortable running-jump distance at each height (`Reach.maxGap` with an intensity-dependent safety margin of 6–28 px).
+- **Moving platforms are deferred (M7 stretch).** They need a time dimension in the solver (the platform's phase when you jump), which multiplies validation cost, while crumble bridges and springs already give the "something changes under you" moments. Not worth risking "every level beatable" for now.
+- **Daily share links use the dated seed** (`#seed=daily-2026-12-11`), so a shared Daily keeps working after the day ends.
+- **R in debug makes a new level** (brief: "R = regenerate"); restart moved to T.
+- **HUD and finish card are minimal DOM overlays** (crisp text); the real menus, HUD and results screen are M5.

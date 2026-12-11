@@ -37,8 +37,13 @@ export class Screen {
     this.resize();
   }
 
-  onResize(listener: (vp: Viewport) => void): void {
+  /** Returns an unsubscribe. */
+  onResize(listener: (vp: Viewport) => void): () => void {
     this.listeners.push(listener);
+    return () => {
+      const i = this.listeners.indexOf(listener);
+      if (i >= 0) this.listeners.splice(i, 1);
+    };
   }
 
   private resize(): void {

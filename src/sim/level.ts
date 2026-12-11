@@ -8,6 +8,10 @@ export const Tile = {
   /** Can be jumped through from below and stood on from above. */
   OneWay: 2,
   Spike: 3,
+  /** Solid until stood on, then gives way after CRUMBLE_DELAY and returns after CRUMBLE_RESPAWN. */
+  Crumble: 4,
+  /** Solid floor tile that launches the player upward. */
+  Spring: 5,
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
 
@@ -23,6 +27,10 @@ export interface Entity {
   ty: number;
 }
 
+/** Seconds a crumbling tile holds after being stood on, and how long it stays gone. */
+export const CRUMBLE_DELAY = 0.5;
+export const CRUMBLE_RESPAWN = 2.5;
+
 export interface Rect {
   x: number;
   y: number;
@@ -33,23 +41,19 @@ export interface Rect {
 export class Level {
   readonly pixelWidth: number;
   readonly pixelHeight: number;
-  private readonly spikeDirs = new Map<number, SpikeDir>();
+  /** Seconds since each triggered crumble tile was stood on (by tile index). */
+  private readonly crumbling = new Map<number, number>();
 
   constructor(
     readonly width: number,
     readonly height: number,
     readonly tiles: Uint8Array,
-    readonly entities: readonly Entity[],
+    readonly entities: Entity[],
     /** Start position, tile coordinates of the tile the player stands in. */
-    readonly start: { tx: number; ty: number },
+    public start: { tx: number; ty: number },
   ) {
     this.pixelWidth = width * TILE;
     this.pixelHeight = height * TILE;
-    for (let ty = 0; ty < height; ty++) {
-      for (let tx = 0; tx < width; tx++) {
-        if (this.get(tx, ty) === Tile.Spike) this.spikeDirs.set(ty * width + tx, this.orientSpike(tx, ty));
-      }
-    }
   }
 
   /** Outside the grid, the sides are solid walls; above and below are open (falling out = death). */
@@ -59,12 +63,79 @@ export class Level {
     return this.tiles[ty * this.width + tx] as TileId;
   }
 
-  isSolid(tx: number, ty: number): boolean {
-    return this.get(tx, ty) === Tile.Solid;
+  set(tx: number, ty: number, t: TileId): void {
+    if (tx < 0 || tx >= this.width || ty < 0 || ty >= this.height) return;
+    this.tiles[ty * this.width + tx] = t;
   }
 
+  isSolid(tx: number, ty: number): boolean {
+    const t = this.get(tx, ty);
+    if (t === Tile.Solid || t === Tile.Spring) return true;
+    return t === Tile.Crumble && !this.isCrumbled(tx, ty);
+  }
+
+  /** True while a crumble tile has given way. */
+  isCrumbled(tx: number, ty: number): boolean {
+    const t = this.crumbling.get(ty * this.width + tx);
+    return t !== undefined && t >= CRUMBLE_DELAY;
+  }
+
+  /** 0..1 progress of a crumble tile towards giving way (for the shake animation). */
+  crumbleProgress(tx: number, ty: number): number {
+    const t = this.crumbling.get(ty * this.width + tx);
+    return t === undefined ? 0 : Math.min(1, t / CRUMBLE_DELAY);
+  }
+
+  /** True if any tile under the span [x, x+w) at the pixel row `feetY` is a spring. */
+  springAt(x: number, feetY: number, w: number): boolean {
+    if (feetY % TILE !== 0) return false;
+    const ty = feetY / TILE;
+    for (let tx = Math.floor(x / TILE); tx <= Math.floor((x + w - 1) / TILE); tx++) {
+      if (this.get(tx, ty) === Tile.Spring) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Advances crumble tiles one step. `feet` is the standing player's foot span, or null if
+   * airborne. Gone tiles come back once their time is up and nobody is inside them.
+   */
+  tickDynamic(dt: number, feet: { x: number; y: number; w: number } | null, body: Rect): void {
+    if (feet && feet.y % TILE === 0) {
+      const ty = feet.y / TILE;
+      for (let tx = Math.floor(feet.x / TILE); tx <= Math.floor((feet.x + feet.w - 1) / TILE); tx++) {
+        const i = ty * this.width + tx;
+        if (this.get(tx, ty) === Tile.Crumble && !this.crumbling.has(i)) this.crumbling.set(i, 0);
+      }
+    }
+    for (const [i, t] of this.crumbling) {
+      const nt = t + dt;
+      if (nt >= CRUMBLE_DELAY + CRUMBLE_RESPAWN) {
+        const tx = i % this.width;
+        const ty = (i - tx) / this.width;
+        const inside =
+          body.x < (tx + 1) * TILE && body.x + body.w > tx * TILE && body.y < (ty + 1) * TILE && body.y + body.h > ty * TILE;
+        if (!inside) {
+          this.crumbling.delete(i);
+          continue;
+        }
+      }
+      this.crumbling.set(i, nt);
+    }
+  }
+
+  /** Restores every crumble tile (restart, validator probes). */
+  resetDynamic(): void {
+    this.crumbling.clear();
+  }
+
+  /** Spikes point away from the solid tile they sit on (floor first, then ceiling, then walls). */
   spikeDir(tx: number, ty: number): SpikeDir {
-    return this.spikeDirs.get(ty * this.width + tx) ?? 'up';
+    if (this.get(tx, ty + 1) === Tile.Solid) return 'up';
+    if (this.get(tx, ty - 1) === Tile.Solid) return 'down';
+    if (this.get(tx - 1, ty) === Tile.Solid) return 'right';
+    if (this.get(tx + 1, ty) === Tile.Solid) return 'left';
+    return 'up';
   }
 
   /** The deadly part of a spike tile: the half nearest its points, slightly inset. */
@@ -83,18 +154,9 @@ export class Level {
     }
   }
 
-  /** Spikes point away from the solid tile they sit on (floor first, then ceiling, then walls). */
-  private orientSpike(tx: number, ty: number): SpikeDir {
-    if (this.isSolid(tx, ty + 1)) return 'up';
-    if (this.isSolid(tx, ty - 1)) return 'down';
-    if (this.isSolid(tx - 1, ty)) return 'right';
-    if (this.isSolid(tx + 1, ty)) return 'left';
-    return 'up';
-  }
-
   /**
-   * Parses an ASCII map. Legend: `#` solid, `=` one-way, `^` spikes, `C` checkpoint,
-   * `*` shard, `G` goal, `S` start, `.` (or space) air. Rows may differ in length.
+   * Parses an ASCII map. Legend: `#` solid, `=` one-way, `^` spikes, `~` crumbling, `T` spring,
+   * `C` checkpoint, `*` shard, `G` goal, `S` start, `.` (or space) air. Rows may differ in length.
    */
   static fromAscii(rows: readonly string[]): Level {
     const height = rows.length;
@@ -115,6 +177,12 @@ export class Level {
             break;
           case '^':
             tiles[i] = Tile.Spike;
+            break;
+          case '~':
+            tiles[i] = Tile.Crumble;
+            break;
+          case 'T':
+            tiles[i] = Tile.Spring;
             break;
           case 'C':
             entities.push({ kind: 'checkpoint', tx, ty });

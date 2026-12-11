@@ -87,6 +87,9 @@ export interface Physics {
   hardLandHeight: number;
   hardLandSpeedKeep: number;
   rollTime: number;
+  // Level elements
+  /** Launch speed of a spring (px/s). */
+  springSpeed: number;
   // Death
   deathHitStopFrames: number;
   respawnDelay: number;
@@ -193,6 +196,8 @@ export function derivePhysics(): Physics {
     hardLandHeight: 7 * TILE,
     hardLandSpeedKeep: 0.35,
     rollTime: 0.28,
+
+    springSpeed: Math.sqrt(2 * g * 7 * TILE), // ~7 tiles high
 
     deathHitStopFrames: 3,
     respawnDelay: 0.3,

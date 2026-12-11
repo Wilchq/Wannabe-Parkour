@@ -2,9 +2,17 @@
 
 A momentum-based, procedurally generated pixel-art parkour platformer for the web, with generative ambient music. Every level comes from a seed, or from a sentence you type.
 
-> 🚧 Early development. The current build is M1: the full moveset in a hand-built test room (placeholder art). See [`PLAN.md`](PLAN.md) for progress and [`docs/DESIGN.md`](docs/DESIGN.md) for the design brief.
+> 🚧 Early development. The current build is M2: procedurally generated, validated levels with Daily and Seed modes (placeholder art). See [`PLAN.md`](PLAN.md) for progress and [`docs/DESIGN.md`](docs/DESIGN.md) for the design brief.
 
 **Play:** https://wilchq.github.io/Wannabe-Parkour/
+
+## Modes and links
+
+- **Daily** (default, no hash): everyone gets the same level today (UTC date).
+- **Seed:** `#seed=amber-fox-42`, optionally `&biome=rooftops|ruins|peaks&len=4..60&diff=0..1`. Copy a level's link from the finish card.
+- **Test room:** `#room=test`, the hand-built movement playground.
+
+Your best time per level is stored in this browser only.
 
 ## Controls
 
@@ -14,7 +22,8 @@ A momentum-based, procedurally generated pixel-art parkour platformer for the we
 | jump (hold for height, also wall jump) | Space, Z or K | A / Y |
 | slide (while running), landing roll, fast-fall, drop from ledge | ↓ / S or Shift | B / X / triggers |
 | mantle up a ledge | ↑ / W, jump, or keep holding toward the wall | d-pad up |
-| debug overlay | F3 | |
+| debug overlay (golden path, sliders; R new level, T restart) | F3 | |
+| on the finish card: again / new level / copy link | Enter / N / C | |
 
 Keys are read by physical position, so on a QWERTZ keyboard "Z" is the key labelled Y.
 

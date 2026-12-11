@@ -31,15 +31,20 @@ export class Input {
       if (e.repeat) return;
       this.held.add(e.code);
       this.tapped.add(e.code);
-      for (const l of this.keyListeners) l(e.code);
+      for (const l of [...this.keyListeners]) l(e.code);
     });
     target.addEventListener('keyup', (e) => this.held.delete(e.code));
     target.addEventListener('blur', () => this.held.clear());
   }
 
   /** Raw key presses (for debug shortcuts and menus). */
-  onKey(listener: (code: string) => void): void {
+  /** Calls `listener` with the `event.code` of every fresh key press. Returns an unsubscribe. */
+  onKey(listener: (code: string) => void): () => void {
     this.keyListeners.push(listener);
+    return () => {
+      const i = this.keyListeners.indexOf(listener);
+      if (i >= 0) this.keyListeners.splice(i, 1);
+    };
   }
 
   sample(): InputFrame {

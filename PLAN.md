@@ -12,20 +12,25 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - [x] Pixel-perfect canvas: internal height 240–300 px, width follows the aspect ratio, integer scaling in *device* pixels, nearest-neighbour, plus a fractional `fill` mode for later settings
 - [x] Placeholder scene: Bayer-dithered dusk sky, seeded noise skyline, a bobbing runner-sized block (to check scaling crispness)
 - [x] GitHub Actions: test + build on every push/PR, deploy to Pages on `main`
-- [ ] **Needs the repo owner:** enable Pages (Settings → Pages → Source: *GitHub Actions*) and merge to `main` so the site goes live
+- [x] Pages enabled and live at https://wilchq.github.io/Wannabe-Parkour/
 
 ## M1 Feel
-- [ ] Input (keyboard via `event.code`, layout-aware labels), action buffer
-- [ ] Tile grid + actor/solid collision with sub-pixel remainders (X then Y)
-- [ ] Physics constants derived from the target table in `src/sim/physics.ts`
-- [ ] Player state machine: Idle, Run, Jump, Fall, WallSlide, WallRun, LedgeHang, Mantle, Slide, Roll, Dead
-- [ ] Jump: variable height, coyote, buffer, apex hang, fast-fall, terminal velocity
-- [ ] Wall slide / wall jump (partial input lock), chimney climb, wall run
-- [ ] Ledge grab + mantle/drop, auto-vault, slide + long jump, landing roll, flow speed
-- [ ] Death, hit-stop, respawn at checkpoint
-- [ ] Hand-built test room
-- [ ] Debug overlay (F3): hitboxes, state, velocity, FPS, sliders, god mode, click-teleport
-- [ ] Physics sanity tests (jump height/distance within 5 %)
+- [x] Input: keyboard via `event.code` (QWERTZ-safe), taps shorter than a step are latched, layout-aware key labels, basic standard-mapping gamepad
+- [x] Tile grid + actor collision with sub-pixel remainders (X then Y), one-way platforms (down + jump drops through), auto-oriented spikes
+- [x] Physics constants derived from the target table in `src/sim/physics.ts` (gravity/jump speed solved *including* apex hang; fall gravity bisected to hit the running-jump distance; jump-cut solved for the tap height)
+- [x] Player state machine: Idle, Run, Jump, Fall, WallSlide, WallRun, LedgeHang, Mantle, Slide, Roll, Dead
+- [x] Jump: variable height, coyote, buffer, apex hang, fast-fall, terminal velocity, ceiling corner correction, airborne step-up onto corners
+- [x] Wall slide, wall jump with partial input lock, chimney climbing (single walls cannot be climbed), wall run
+- [x] Ledge grab (auto) → mantle (up/jump, or keep holding toward the wall), drop (down), jump away (away + jump)
+- [x] Auto-vault, slide (+ forced slide under ceilings), long jump out of a slide, landing roll, flow speed
+- [x] Death → 3-frame hit-stop, pixel burst, respawn at the checkpoint in 0.35 s
+- [x] Hand-built test room covering every move, checkpoints, a shard and a goal
+- [x] Follow camera with speed-based look-ahead, interpolated and pixel-snapped
+- [x] Debug overlay (F3): hitboxes + hazard boxes, state/velocity/flow/FPS/seed, jump-arc preview, a slider for every physics constant (reset / copy JSON), god mode, click-to-teleport, R = restart
+- [x] Tests: physics targets within 5 %, every move, world rules, determinism
+- [~] Golden path overlay and "R = regenerate" need generated levels → M2
+
+**Measured with the real simulation:** full jump 56 px = 3.5 tiles (apex at 0.33 s), tap 20 px = 1.25 tiles, running jump 98 px ≈ 6.1 tiles, full speed in 9 frames, stop in 5 frames.
 
 ## M2 Levels
 - [ ] Recipe model + presets, path planner, ≥10 segment builders, pacing, checkpoints, goal
@@ -57,3 +62,13 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - **Tiny windows** (below 240 device px high) fall back to fractional downscaling rather than cropping.
 - **Spiral-of-death guard:** the loop caps simulated catch-up at 8 steps per frame (e.g. after a tab switch) and drops the rest, which keeps the simulation deterministic per step.
 - **Pages deploy** only runs on `main`; other branches and PRs run tests and build only.
+- **Running-jump target** is read as *take-off to landing distance = 6 tiles*; with the 10 px hitbox that clears a 6-tile gap and 5 comfortably, matching "clears a 5–6 tile gap".
+- **Max fall speed** is 20 tiles/s normally; holding down fast-falls to the 22 tiles/s terminal velocity. A plain jump already lands at ~20 tiles/s, so a lower cap would have broken the jump-distance target.
+- **Hard landings are measured by fall height (> 7 tiles), not impact speed (feel).** Every full jump reaches the fall-speed cap, so a speed threshold turned each normal jump into a speed-killing hard landing. Wall slides and ledge hangs reset the fall height.
+- **Landing roll is forgiving (feel):** a slide press in the last 0.18 s before landing *or* holding down/Shift at landing both roll. Fast-falling (hold down) into a big drop therefore rolls naturally, which fits the "never stressful" mood.
+- **Slides keep full speed under low ceilings (feel):** with friction everywhere, crossing a long tunnel meant ~2 s of crawling, which kills flow. In the open a slide covers ~5.7 tiles from base speed.
+- **Flow:** +12 px/s per chained move (wall jump, wall run, vault, long jump, roll, a jump within 0.12 s of landing at full speed), capped at the 14 tiles/s flow cap. It resets on stopping for 0.1 s, turning around on the ground, a ground bonk, a hard landing, stalling on a wall for 0.4 s, and death.
+- **Ledge auto-mantle:** holding toward the wall for 0.12 s while hanging climbs up automatically, so running climbs stay fluid; up/jump mantles immediately.
+- **Vault vs. wall run:** wall states are suppressed for the 0.15 s of a vault hop, otherwise brushing the obstacle turned every vault into a wall run.
+- **Single-wall climbing is impossible by design** (kick strength and lock time), so level walls are only scalable as chimneys or with a wall run; there is a test for this.
+- **Gamepad** support came early (cheap, and it helps tuning feel); touch controls stay in M5.

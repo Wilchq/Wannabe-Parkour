@@ -38,7 +38,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - [x] Vault arc clears a single block in one hop instead of landing on it and dropping off
 - [x] Runner: squash & stretch on jump/land/grab, four-step run cycle with bob, verlet scarf (pulled forward from M3)
 
-**Measured with the real simulation:** full jump 56 px = 3.5 tiles (apex at 0.33 s), tap 20 px = 1.25 tiles, running jump 98 px ≈ 6.1 tiles, full speed in 9 frames, stop in 5 frames.
+**Measured with the real simulation (M1.1):** full jump 56 px = 3.5 tiles (apex at 0.33 s), tap 20 px = 1.25 tiles, running jump 98 px ≈ 6.1 tiles, full speed in 9 frames, stop in 5 frames. (Running jump is 6.4 tiles since M2.1.)
 
 ## M2 Levels
 - [x] `LevelRecipe` in zod (`src/gen/recipe.ts`): seed, biome, time of day, weather, length, difficulty curve, mechanic emphasis, optional fixed segment list. Seed recipes draw biome/difficulty/emphasis from the seed; biome data files hold the segment weights
@@ -54,6 +54,15 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - [x] Debug overlay: golden path (the validator's actual trajectories), R = new random level (stays in debug), T = restart, generation stats
 - [x] Tests: same seed → identical level hash; every segment type builds at low/mid/high intensity without fallback; validator fixtures (positive and negative); **504 levels (168 seeds × 3 biomes, 4 difficulties) each validated end to end** start → every checkpoint → goal with a fresh whole-level validator; share-link and personal-best tests
 - [~] Moving platforms: deferred (see decisions)
+
+### M2.1 Falling pass (feedback: "falling feels too fast and not smooth")
+- [x] Max fall speed 20 → 15 tiles/s; fast-fall (hold down) 22 → 20 tiles/s
+- [x] Gravity eases out (smoothstep) over the last 30 % of the cap instead of hitting a hard limit; above the cap (e.g. releasing fast-fall) speed eases back down instead of snapping
+- [x] After the apex, the heavier fall gravity blends in over the first 120 px/s of downward speed instead of switching on at once; the multiplier itself drops from 1.54× to 1.33×
+- [x] Camera eases the view down while falling (focus moves from 64 % to 42 % of the screen height), so the landing is visible
+- [x] Test: fall acceleration never changes by more than 40 % of a gravity step between frames
+
+**Now:** a 10-tile drop takes 0.77 s (was 0.60 s); running jump 6.4 tiles in 0.72 s of air (was 6.0 in 0.67 s).
 
 ## M3 Look
 - [ ] Palette, sprite atlas, player animations + verlet scarf
@@ -80,7 +89,7 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - **Spiral-of-death guard:** the loop caps simulated catch-up at 8 steps per frame (e.g. after a tab switch) and drops the rest, which keeps the simulation deterministic per step.
 - **Pages deploy** only runs on `main`; other branches and PRs run tests and build only.
 - **Running-jump target** is read as *take-off to landing distance = 6 tiles*; with the 10 px hitbox that clears a 6-tile gap and 5 comfortably, matching "clears a 5–6 tile gap".
-- **Max fall speed** is 20 tiles/s normally; holding down fast-falls to the 22 tiles/s terminal velocity. A plain jump already lands at ~20 tiles/s, so a lower cap would have broken the jump-distance target.
+- **Max fall speed** is 15 tiles/s normally (was 20, see M2.1); holding down fast-falls to the 20 tiles/s terminal velocity.
 - **Hard landings are measured by fall height (> 7 tiles), not impact speed (feel).** Every full jump reaches the fall-speed cap, so a speed threshold turned each normal jump into a speed-killing hard landing. Wall slides and ledge hangs reset the fall height.
 - **Landing roll is forgiving (feel):** a slide press in the last 0.18 s before landing *or* holding down/Shift at landing both roll. Fast-falling (hold down) into a big drop therefore rolls naturally, which fits the "never stressful" mood.
 - **Slides keep full speed under low ceilings (feel):** with friction everywhere, crossing a long tunnel meant ~2 s of crawling, which kills flow. In the open a slide covers ~5.7 tiles from base speed.
@@ -96,3 +105,4 @@ Legend: `[x]` done · `[ ]` open · `[~]` partly done / deferred
 - **Daily share links use the dated seed** (`#seed=daily-2026-12-11`), so a shared Daily keeps working after the day ends.
 - **R in debug makes a new level** (brief: "R = regenerate"); restart moved to T.
 - **HUD and finish card are minimal DOM overlays** (crisp text); the real menus, HUD and results screen are M5.
+- **Running-jump distance 6 → 6.5 tiles (feel over the brief).** With jump height and apex time fixed, a 6-tile running jump leaves only ~0.32 s for the fall, which forces a near-20 tiles/s landing: that was the harsh, fast fall. Allowing 6.5 tiles (still "clears a 5–6 tile gap", now comfortably) gives the fall room to be slower and eased. Gap widths are measured from the real arc (`Reach`), so levels adapt automatically; all 504 suite levels still validate end to end.

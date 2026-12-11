@@ -2,7 +2,8 @@
  * Follow camera, updated at the fixed step and interpolated for drawing.
  * Horizontally it leads in the direction of motion. Vertically it holds the height of the
  * last surface stood on, so jumps don't bob the screen; it follows at once when falling
- * below that surface, and when climbing more than a band above it.
+ * below that surface (easing the view down to show the landing), and when climbing more than
+ * a band above it.
  */
 import type { Level } from '../sim/level';
 import type { Player } from '../sim/player';
@@ -16,6 +17,13 @@ const FOLLOW_Y_FALL = 0.22;
 const UP_BAND = 72;
 /** Where the focus height sits on screen (fraction of view height from the top). */
 const FOCUS_Y = 0.64;
+/** While falling fast the focus rises on screen by up to this fraction, to show the landing. */
+const FALL_LOOK = 0.22;
+/** Fall speeds (px/s) over which the look-down blends in. */
+const FALL_LOOK_FROM = 60;
+const FALL_LOOK_TO = 220;
+/** How quickly the look-down blends in and back out (per step). */
+const FALL_LOOK_EASE = 0.06;
 
 export class Camera {
   x = 0;
@@ -24,6 +32,7 @@ export class Camera {
   private prevY = 0;
   private look = 0;
   private focusY = 0;
+  private focusFrac = FOCUS_Y;
 
   constructor(
     public viewW: number,
@@ -34,6 +43,7 @@ export class Camera {
   snap(player: Player, level: Level): void {
     this.look = player.facing * LOOK_AHEAD * 0.4;
     this.focusY = player.bottom;
+    this.focusFrac = FOCUS_Y;
     this.x = this.targetX(player);
     this.y = this.targetY();
     this.clamp(level);
@@ -58,6 +68,8 @@ export class Camera {
       this.focusY = feet;
       falling = true;
     } else if (feet < this.focusY - UP_BAND) this.focusY = feet + UP_BAND;
+    const look = falling ? Math.max(0, Math.min(1, (player.vy - FALL_LOOK_FROM) / (FALL_LOOK_TO - FALL_LOOK_FROM))) : 0;
+    this.focusFrac += (FOCUS_Y - FALL_LOOK * look - this.focusFrac) * FALL_LOOK_EASE;
     this.y += (this.targetY() - this.y) * (falling ? FOLLOW_Y_FALL : FOLLOW_Y);
     this.clamp(level);
   }
@@ -75,7 +87,7 @@ export class Camera {
   }
 
   private targetY(): number {
-    return this.focusY - this.viewH * FOCUS_Y;
+    return this.focusY - this.viewH * this.focusFrac;
   }
 
   private clamp(level: Level): void {

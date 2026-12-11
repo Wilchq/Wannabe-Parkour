@@ -7,7 +7,7 @@ import { SIM_DT } from '../core/loop';
 import type { InputFrame } from './input';
 import { NO_INPUT } from './input';
 import { type Level, oneWayAt, overlapsHazard, overlapsSolid, TILE } from './level';
-import type { Physics } from './physics';
+import { fallGravityScale, type Physics, softCapScale } from './physics';
 
 export const PLAYER_W = 10;
 export const STAND_H = 18;
@@ -511,21 +511,23 @@ export class Player {
     } else if (airborne && input.jump && Math.abs(this.vy) < phys.apexThreshold) {
       g *= phys.apexGravityMult;
     } else if (this.vy > 0) {
-      g *= phys.fallGravityMult;
+      g *= fallGravityScale(this.vy, phys);
       if (airborne && input.down) {
         g *= phys.fastFallGravityMult;
         maxFall = phys.terminalVelocity;
       }
     }
     if (this.state === 'WallSlide') maxFall = phys.wallSlideSpeed;
+    else if (this.vy > 0) g *= softCapScale(this.vy, maxFall, phys.fallSoftCap);
     if (this.onGround && !AIR_STATES.has(this.state)) g = 0;
 
     // Exact for constant acceleration: dy = v·dt + a·dt²/2.
     let dy = this.vy * DT + 0.5 * g * DT * DT;
     this.vy += g * DT;
     if (this.vy > maxFall) {
-      // A wall slide grabs gently instead of stopping dead.
-      this.vy = this.state === 'WallSlide' ? approach(this.vy, maxFall, phys.gravity * 2 * DT) : maxFall;
+      // Above the cap (a wall slide grabbing, or letting go of fast-fall): ease down, never snap.
+      const ease = this.state === 'WallSlide' ? phys.gravity * 2 : phys.gravity * 1.5;
+      this.vy = approach(this.vy, maxFall, ease * DT);
       dy = Math.min(dy, this.vy * DT);
     }
     if (this.keepVxTimer > 0) this.vx = this.keptVx;

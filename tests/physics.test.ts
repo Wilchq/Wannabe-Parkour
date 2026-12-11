@@ -66,6 +66,24 @@ describe('physics sanity (targets within 5%)', () => {
     within(p.vy, TARGETS.terminalVelocity * TILE);
   });
 
+  it('falls smoothly: gravity eases in after the apex and eases out near the cap, no snaps', () => {
+    const tall = flatRoom(40, 400, 399);
+    const p = standingPlayer(tall, 10, 399);
+    p.teleport(p.x, 0);
+    let prev = p.vy;
+    let prevDv = 0;
+    for (let i = 0; i < 90; i++) {
+      step(p, tall, {}, 1);
+      const dv = p.vy - prev;
+      expect(dv).toBeGreaterThanOrEqual(0);
+      // Acceleration never changes by more than 40 % of full fall gravity between frames
+      // (a hard speed cap would cut it by 100 % in one frame).
+      if (i > 0) expect(Math.abs(dv - prevDv)).toBeLessThan(P.gravity * P.fallGravityMult * SIM_DT * 0.4);
+      prev = p.vy;
+      prevDv = dv;
+    }
+  });
+
   it('derived constants are sane', () => {
     expect(P.gravity).toBeGreaterThan(0);
     expect(P.jumpCutMult).toBeGreaterThan(0);

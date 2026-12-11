@@ -16,19 +16,24 @@ export const TARGETS = {
   jumpApexTime: 0.35,
   tapHeight: 1.25,
   /** Horizontal distance of a full running jump, take-off to landing at the same height.
-   *  With the 10 px hitbox this clears a 6-tile gap (5 comfortably). */
-  runJumpDistance: 6,
+   *  With the 10 px hitbox this clears a 6-tile gap comfortably. (The brief's 6 forced a fall
+   *  so short that falling felt harsh; 6.5 allows a softer, slower fall. See PLAN.md.) */
+  runJumpDistance: 6.5,
   coyoteTime: 0.1,
   jumpBuffer: 0.12,
   wallSlideSpeed: 5,
-  terminalVelocity: 22,
+  terminalVelocity: 20,
 } as const;
 
 /** Apex hang: below this |vy| (px/s), with jump held, gravity is multiplied by APEX_GRAVITY_MULT. */
 const APEX_THRESHOLD = 40;
 const APEX_GRAVITY_MULT = 0.5;
 /** Normal max fall speed (tiles/s); holding down fast-falls up to terminal velocity. */
-const MAX_FALL_TILES = 20;
+const MAX_FALL_TILES = 15;
+/** Fall gravity blends in over this much downward speed after the apex (px/s). */
+const FALL_RAMP = 120;
+/** Gravity fades out (smoothstep) over the last 30 % of the fall-speed cap. */
+const FALL_SOFT_CAP = 0.3;
 
 export interface Physics {
   // Running
@@ -49,7 +54,11 @@ export interface Physics {
   apexThreshold: number;
   apexGravityMult: number;
   fallGravityMult: number;
+  /** After the apex, fall gravity blends in from normal over this much downward speed (px/s). */
+  fallGravityRamp: number;
   maxFallSpeed: number;
+  /** Gravity fades out over the last fraction of the fall-speed cap, so falls ease into it. */
+  fallSoftCap: number;
   fastFallGravityMult: number;
   terminalVelocity: number;
   coyoteTime: number;
@@ -109,15 +118,42 @@ function solveJump(H: number, T: number, vh: number, m: number): { g: number; v0
   return { g, v0: g * T + a };
 }
 
-/** Time to fall height H from rest with jump held: apex band, then gravity G up to the speed cap. */
-function fallTime(H: number, g: number, G: number, vh: number, m: number, cap: number): number {
-  const tHang = vh / (g * m);
-  const dHang = (vh * vh) / (2 * g * m);
-  const tAcc = (cap - vh) / G;
-  const dAcc = (cap * cap - vh * vh) / (2 * G);
-  const rest = H - dHang;
-  if (dAcc >= rest) return tHang + (-vh + Math.sqrt(vh * vh + 2 * G * rest)) / G;
-  return tHang + tAcc + (rest - dAcc) / cap;
+/**
+ * Time to fall height H from the apex with jump held, stepped frame by frame exactly like
+ * `Player.integrate`: apex hang band, fall gravity blending in over `ramp`, and gravity fading
+ * out near the speed cap (`soft`). Returns fractional time at which height H is reached.
+ */
+function fallTime(H: number, g: number, mult: number, vh: number, m: number, cap: number, ramp: number, soft: number): number {
+  let y = 0;
+  let v = 0;
+  for (let f = 0; f < 10000; f++) {
+    let a = g;
+    if (v < vh) a *= m;
+    else a *= fallGravityScale(v, { fallGravityMult: mult, fallGravityRamp: ramp }) * softCapScale(v, cap, soft);
+    const dy = v * SIM_DT + 0.5 * a * SIM_DT * SIM_DT;
+    if (y + dy >= H) return (f + (H - y) / dy) * SIM_DT;
+    y += dy;
+    v = Math.min(cap, v + a * SIM_DT);
+  }
+  return Infinity;
+}
+
+/** Fall gravity blends in from 1x at the apex to `fallGravityMult` over `fallGravityRamp` px/s. */
+export function fallGravityScale(vy: number, phys: Pick<Physics, 'fallGravityMult' | 'fallGravityRamp'>): number {
+  const k = phys.fallGravityRamp > 0 ? Math.min(1, vy / phys.fallGravityRamp) : 1;
+  return 1 + (phys.fallGravityMult - 1) * k;
+}
+
+/**
+ * Gravity fades out over the last `soft` fraction of the fall-speed cap (smoothstep, so the
+ * acceleration itself changes smoothly): falls ease into top speed instead of hitting a wall.
+ */
+export function softCapScale(vy: number, cap: number, soft: number): number {
+  if (soft <= 0) return 1;
+  const knee = cap * (1 - soft);
+  if (vy <= knee) return 1;
+  const u = Math.min(1, (vy - knee) / (cap - knee));
+  return Math.max(0.02, 1 - u * u * (3 - 2 * u));
 }
 
 export function derivePhysics(): Physics {
@@ -133,7 +169,7 @@ export function derivePhysics(): Physics {
   let hi = 4;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
-    if (fallTime(H, g, g * mid, APEX_THRESHOLD, APEX_GRAVITY_MULT, maxFallSpeed) > wantFall) lo = mid;
+    if (fallTime(H, g, mid, APEX_THRESHOLD, APEX_GRAVITY_MULT, maxFallSpeed, FALL_RAMP, FALL_SOFT_CAP) > wantFall) lo = mid;
     else hi = mid;
   }
   const fallGravityMult = (lo + hi) / 2;
@@ -160,7 +196,9 @@ export function derivePhysics(): Physics {
     apexThreshold: APEX_THRESHOLD,
     apexGravityMult: APEX_GRAVITY_MULT,
     fallGravityMult,
+    fallGravityRamp: FALL_RAMP,
     maxFallSpeed,
+    fallSoftCap: FALL_SOFT_CAP,
     fastFallGravityMult: 1.6,
     terminalVelocity: T.terminalVelocity * TILE,
     coyoteTime: T.coyoteTime,
